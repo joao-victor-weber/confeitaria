@@ -1,0 +1,755 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  LOCKED
+}
+
+enum EntityStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum UnitDimension {
+  MASS
+  VOLUME
+  COUNT
+  PACKAGE
+}
+
+enum ProductComplexity {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum ProductRecipeRole {
+  MAIN
+  COMPLEMENTARY
+}
+
+enum InventoryMovementType {
+  ENTRY
+  ADJUSTMENT
+  LOSS
+  PURCHASE
+  CONSUMPTION
+}
+
+enum InventoryBatchStatus {
+  ACTIVE
+  EXPIRED
+  DEPLETED
+}
+
+enum ShoppingListStatus {
+  OPEN
+  PARTIALLY_PURCHASED
+  PURCHASED
+  CANCELLED
+}
+
+enum ShoppingListItemStatus {
+  PENDING
+  PARTIAL
+  PURCHASED
+  CANCELLED
+}
+
+enum ShoppingTripStatus {
+  PLANNED
+  COMPLETED
+  CANCELLED
+}
+
+enum OrderStatus {
+  QUOTE
+  AWAITING_CONFIRMATION
+  CONFIRMED
+  AWAITING_PRODUCTION
+  IN_PRODUCTION
+  READY
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  NOT_PAID
+  PARTIAL
+  PAID
+}
+
+enum DeliveryDateStatus {
+  CALCULATED
+  CONDITIONED_TO_PURCHASE
+  CONFIRMED
+  UNAVAILABLE
+}
+
+enum InventoryReservationStatus {
+  RESERVED
+  PARTIAL
+  MISSING
+  RELEASED
+  CONSUMED
+}
+
+enum ProductionScheduleStatus {
+  RESERVED
+  RELEASED
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id           String        @id @default(uuid()) @db.Uuid
+  name         String        @db.VarChar(120)
+  email        String        @unique @db.VarChar(255)
+  passwordHash String        @map("password_hash")
+  status       UserStatus    @default(ACTIVE)
+  lastLoginAt  DateTime?     @map("last_login_at")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+  deletedAt    DateTime?     @map("deleted_at")
+  roles        UserRole[]
+  sessions     AuthSession[]
+  recipeVersions RecipeVersion[]
+  inventoryMovements InventoryMovement[]
+  createdShoppingLists ShoppingList[] @relation("ShoppingListCreatedBy")
+  responsibleShoppingTrips ShoppingTrip[] @relation("ShoppingTripResponsible")
+  responsibleOrders Order[] @relation("OrderResponsibleUser")
+  changedOrderStatuses OrderStatusHistory[] @relation("OrderStatusChangedBy")
+  responsibleProductionSchedules ProductionSchedule[] @relation("ProductionScheduleResponsible")
+
+  @@index([status])
+  @@map("users")
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  name        String           @unique @db.VarChar(80)
+  slug        String           @unique @db.VarChar(80)
+  description String?          @db.VarChar(255)
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  users       UserRole[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique @db.VarChar(120)
+  description String           @db.VarChar(255)
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  roles       RolePermission[]
+
+  @@map("permissions")
+}
+
+model UserRole {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  id           String     @id @default(uuid()) @db.Uuid
+  roleId       String     @map("role_id") @db.Uuid
+  permissionId String     @map("permission_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at")
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model AuthSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @map("refresh_token_hash")
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model Customer {
+  id                 String       @id @default(uuid()) @db.Uuid
+  name               String       @db.VarChar(160)
+  phone              String       @db.VarChar(40)
+  email              String?      @db.VarChar(255)
+  cpf                String?      @unique @db.VarChar(20)
+  birthDate          DateTime?    @map("birth_date") @db.Date
+  street             String?      @db.VarChar(180)
+  number             String?      @db.VarChar(30)
+  complement         String?      @db.VarChar(120)
+  city               String?      @db.VarChar(120)
+  state              String?      @db.VarChar(2)
+  zipCode            String?      @map("zip_code") @db.VarChar(20)
+  notes              String?
+  preferences        String?
+  dietaryRestrictions String?     @map("dietary_restrictions")
+  status             EntityStatus @default(ACTIVE)
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
+  deletedAt          DateTime?    @map("deleted_at")
+  orders             Order[]
+
+  @@index([name])
+  @@index([phone])
+  @@index([email])
+  @@index([status])
+  @@map("customers")
+}
+
+model MeasurementUnit {
+  id                            String                     @id @default(uuid()) @db.Uuid
+  code                          String                     @unique @db.VarChar(20)
+  name                          String                     @db.VarChar(80)
+  symbol                        String                     @db.VarChar(20)
+  dimension                     UnitDimension
+  isBase                        Boolean                    @default(false) @map("is_base")
+  createdAt                     DateTime                   @default(now()) @map("created_at")
+  updatedAt                     DateTime                   @updatedAt @map("updated_at")
+  ingredientDefaults            Ingredient[]
+  fromGlobalConversions         UnitConversion[]           @relation("GlobalConversionFromUnit")
+  toGlobalConversions           UnitConversion[]           @relation("GlobalConversionToUnit")
+  recipeIngredientQuantities    RecipeIngredient[]
+  recipeVersionYields           RecipeVersion[]
+  fromIngredientConversions     IngredientUnitConversion[] @relation("IngredientConversionFromUnit")
+  toIngredientConversions       IngredientUnitConversion[] @relation("IngredientConversionToUnit")
+  inventoryBatches              InventoryBatch[]
+  inventoryMovements            InventoryMovement[]
+  shoppingListItems             ShoppingListItem[]
+  shoppingTripItems             ShoppingTripItem[]
+  inventoryReservations         InventoryReservation[]
+  shoppingItemOrders            ShoppingItemOrder[]
+
+  @@index([dimension])
+  @@map("measurement_units")
+}
+
+model UnitConversion {
+  id         String          @id @default(uuid()) @db.Uuid
+  fromUnitId String          @map("from_unit_id") @db.Uuid
+  toUnitId   String          @map("to_unit_id") @db.Uuid
+  factor     Decimal         @db.Decimal(18, 6)
+  createdAt  DateTime        @default(now()) @map("created_at")
+  updatedAt  DateTime        @updatedAt @map("updated_at")
+  fromUnit   MeasurementUnit @relation("GlobalConversionFromUnit", fields: [fromUnitId], references: [id])
+  toUnit     MeasurementUnit @relation("GlobalConversionToUnit", fields: [toUnitId], references: [id])
+
+  @@unique([fromUnitId, toUnitId])
+  @@index([toUnitId])
+  @@map("unit_conversions")
+}
+
+model Ingredient {
+  id                    String                     @id @default(uuid()) @db.Uuid
+  name                  String                     @db.VarChar(160)
+  category              String?                    @db.VarChar(100)
+  defaultUnitId         String                     @map("default_unit_id") @db.Uuid
+  preferredSupplierId   String?                    @map("preferred_supplier_id") @db.Uuid
+  physicalQuantity      Decimal                    @default(0) @map("physical_quantity") @db.Decimal(14, 3)
+  reservedQuantity      Decimal                    @default(0) @map("reserved_quantity") @db.Decimal(14, 3)
+  minimumQuantity       Decimal                    @default(0) @map("minimum_quantity") @db.Decimal(14, 3)
+  idealQuantity         Decimal?                   @map("ideal_quantity") @db.Decimal(14, 3)
+  averagePrice          Decimal?                   @map("average_price") @db.Decimal(12, 2)
+  status                EntityStatus               @default(ACTIVE)
+  createdAt             DateTime                   @default(now()) @map("created_at")
+  updatedAt             DateTime                   @updatedAt @map("updated_at")
+  deletedAt             DateTime?                  @map("deleted_at")
+  defaultUnit           MeasurementUnit            @relation(fields: [defaultUnitId], references: [id])
+  preferredSupplier     Supplier?                  @relation("IngredientPreferredSupplier", fields: [preferredSupplierId], references: [id], onDelete: SetNull)
+  recipeIngredients     RecipeIngredient[]
+  unitConversions       IngredientUnitConversion[]
+  inventoryBatches      InventoryBatch[]
+  inventoryMovements    InventoryMovement[]
+  shoppingListItems     ShoppingListItem[]
+  shoppingTripItems     ShoppingTripItem[]
+  inventoryReservations InventoryReservation[]
+
+  @@index([name])
+  @@index([category])
+  @@index([status])
+  @@index([defaultUnitId])
+  @@index([preferredSupplierId])
+  @@map("ingredients")
+}
+
+model Supplier {
+  id                   String             @id @default(uuid()) @db.Uuid
+  name                 String             @db.VarChar(160)
+  phone                String?            @db.VarChar(40)
+  email                String?            @db.VarChar(255)
+  notes                String?
+  status               EntityStatus       @default(ACTIVE)
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+  deletedAt            DateTime?          @map("deleted_at")
+  preferredIngredients Ingredient[]       @relation("IngredientPreferredSupplier")
+  inventoryBatches     InventoryBatch[]
+  shoppingListItems    ShoppingListItem[]
+  shoppingTripItems    ShoppingTripItem[]
+
+  @@index([name])
+  @@index([status])
+  @@map("suppliers")
+}
+
+model InventoryBatch {
+  id              String               @id @default(uuid()) @db.Uuid
+  ingredientId    String               @map("ingredient_id") @db.Uuid
+  supplierId      String?              @map("supplier_id") @db.Uuid
+  initialQuantity Decimal              @map("initial_quantity") @db.Decimal(14, 3)
+  currentQuantity Decimal              @map("current_quantity") @db.Decimal(14, 3)
+  unitId          String               @map("unit_id") @db.Uuid
+  expiresAt       DateTime?            @map("expires_at") @db.Date
+  lotNumber       String?              @map("lot_number") @db.VarChar(80)
+  storageLocation String?              @map("storage_location") @db.VarChar(120)
+  status          InventoryBatchStatus @default(ACTIVE)
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+  ingredient      Ingredient           @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  supplier        Supplier?            @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  unit            MeasurementUnit      @relation(fields: [unitId], references: [id])
+  movements       InventoryMovement[]
+  shoppingTripItems ShoppingTripItem[]
+
+  @@index([ingredientId])
+  @@index([supplierId])
+  @@index([unitId])
+  @@index([expiresAt])
+  @@index([status])
+  @@map("inventory_batches")
+}
+
+model InventoryMovement {
+  id                       String                @id @default(uuid()) @db.Uuid
+  ingredientId             String                @map("ingredient_id") @db.Uuid
+  batchId                  String?               @map("batch_id") @db.Uuid
+  orderId                  String?               @map("order_id") @db.Uuid
+  type                     InventoryMovementType
+  quantity                 Decimal               @db.Decimal(14, 3)
+  convertedQuantity        Decimal               @map("converted_quantity") @db.Decimal(14, 3)
+  unitId                   String                @map("unit_id") @db.Uuid
+  previousPhysicalQuantity Decimal               @map("previous_physical_quantity") @db.Decimal(14, 3)
+  newPhysicalQuantity      Decimal               @map("new_physical_quantity") @db.Decimal(14, 3)
+  previousReservedQuantity Decimal               @map("previous_reserved_quantity") @db.Decimal(14, 3)
+  newReservedQuantity      Decimal               @map("new_reserved_quantity") @db.Decimal(14, 3)
+  reason                   String?
+  userId                   String?               @map("user_id") @db.Uuid
+  shoppingTripId           String?               @map("shopping_trip_id") @db.Uuid
+  createdAt                DateTime              @default(now()) @map("created_at")
+  ingredient               Ingredient            @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  batch                    InventoryBatch?       @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  order                    Order?                @relation("InventoryMovementOrder", fields: [orderId], references: [id], onDelete: SetNull)
+  unit                     MeasurementUnit       @relation(fields: [unitId], references: [id])
+  user                     User?                 @relation(fields: [userId], references: [id], onDelete: SetNull)
+  shoppingTrip             ShoppingTrip?         @relation(fields: [shoppingTripId], references: [id], onDelete: SetNull)
+
+  @@index([ingredientId])
+  @@index([batchId])
+  @@index([orderId])
+  @@index([unitId])
+  @@index([userId])
+  @@index([shoppingTripId])
+  @@index([type])
+  @@index([createdAt])
+  @@map("inventory_movements")
+}
+
+model IngredientUnitConversion {
+  id           String          @id @default(uuid()) @db.Uuid
+  ingredientId String          @map("ingredient_id") @db.Uuid
+  fromUnitId   String          @map("from_unit_id") @db.Uuid
+  toUnitId     String          @map("to_unit_id") @db.Uuid
+  factor       Decimal         @db.Decimal(18, 6)
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+  ingredient   Ingredient      @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  fromUnit     MeasurementUnit @relation("IngredientConversionFromUnit", fields: [fromUnitId], references: [id])
+  toUnit       MeasurementUnit @relation("IngredientConversionToUnit", fields: [toUnitId], references: [id])
+
+  @@unique([ingredientId, fromUnitId, toUnitId])
+  @@index([fromUnitId])
+  @@index([toUnitId])
+  @@map("ingredient_unit_conversions")
+}
+
+model Product {
+  id                    String             @id @default(uuid()) @db.Uuid
+  name                  String             @db.VarChar(160)
+  category              String             @db.VarChar(100)
+  description           String?
+  size                  String?            @db.VarChar(80)
+  weight                String?            @db.VarChar(80)
+  flavor                String?            @db.VarChar(120)
+  doughType             String?            @map("dough_type") @db.VarChar(120)
+  fillingType           String?            @map("filling_type") @db.VarChar(120)
+  frostingType          String?            @map("frosting_type") @db.VarChar(120)
+  servings              Int?
+  basePrice             Decimal            @map("base_price") @db.Decimal(12, 2)
+  productionTimeMinutes Int                @default(0) @map("production_time_minutes")
+  complexity            ProductComplexity  @default(MEDIUM)
+  status                EntityStatus       @default(ACTIVE)
+  createdAt             DateTime           @default(now()) @map("created_at")
+  updatedAt             DateTime           @updatedAt @map("updated_at")
+  deletedAt             DateTime?          @map("deleted_at")
+  recipes               ProductRecipe[]
+  orderItems            OrderItem[]
+
+  @@index([name])
+  @@index([category])
+  @@index([status])
+  @@map("products")
+}
+
+model ProductRecipe {
+  id             String            @id @default(uuid()) @db.Uuid
+  productId      String            @map("product_id") @db.Uuid
+  recipeId       String            @map("recipe_id") @db.Uuid
+  recipeRole     ProductRecipeRole @default(MAIN) @map("recipe_role")
+  quantityFactor Decimal           @default(1) @map("quantity_factor") @db.Decimal(12, 3)
+  createdAt      DateTime          @default(now()) @map("created_at")
+  product        Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  recipe         Recipe            @relation(fields: [recipeId], references: [id], onDelete: Restrict)
+
+  @@unique([productId, recipeId, recipeRole])
+  @@index([recipeId])
+  @@map("product_recipes")
+}
+
+model Recipe {
+  id               String          @id @default(uuid()) @db.Uuid
+  name             String          @db.VarChar(160)
+  category         String          @db.VarChar(100)
+  description      String?
+  currentVersionId String?         @unique @map("current_version_id") @db.Uuid
+  status           EntityStatus    @default(ACTIVE)
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+  deletedAt        DateTime?       @map("deleted_at")
+  currentVersion   RecipeVersion?  @relation("CurrentRecipeVersion", fields: [currentVersionId], references: [id])
+  versions         RecipeVersion[] @relation("RecipeVersions")
+  products         ProductRecipe[]
+
+  @@index([name])
+  @@index([category])
+  @@index([status])
+  @@map("recipes")
+}
+
+model RecipeVersion {
+  id                       String             @id @default(uuid()) @db.Uuid
+  recipeId                 String             @map("recipe_id") @db.Uuid
+  version                  Int
+  instructions             String?
+  yieldQuantity            Decimal            @map("yield_quantity") @db.Decimal(12, 3)
+  yieldUnitId              String             @map("yield_unit_id") @db.Uuid
+  preparationTimeMinutes   Int                @default(0) @map("preparation_time_minutes")
+  ovenTimeMinutes          Int                @default(0) @map("oven_time_minutes")
+  refrigerationTimeMinutes Int                @default(0) @map("refrigeration_time_minutes")
+  restTimeMinutes          Int                @default(0) @map("rest_time_minutes")
+  costAmount               Decimal?           @map("cost_amount") @db.Decimal(12, 2)
+  createdById              String?            @map("created_by_id") @db.Uuid
+  createdAt                DateTime           @default(now()) @map("created_at")
+  recipe                   Recipe             @relation("RecipeVersions", fields: [recipeId], references: [id], onDelete: Cascade)
+  currentForRecipe         Recipe?            @relation("CurrentRecipeVersion")
+  yieldUnit                MeasurementUnit    @relation(fields: [yieldUnitId], references: [id])
+  createdBy                User?              @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  ingredients              RecipeIngredient[]
+  orderItems               OrderItem[]
+
+  @@unique([recipeId, version])
+  @@index([yieldUnitId])
+  @@index([createdById])
+  @@map("recipe_versions")
+}
+
+model RecipeIngredient {
+  id              String          @id @default(uuid()) @db.Uuid
+  recipeVersionId String          @map("recipe_version_id") @db.Uuid
+  ingredientId    String          @map("ingredient_id") @db.Uuid
+  quantity        Decimal         @db.Decimal(14, 3)
+  unitId          String          @map("unit_id") @db.Uuid
+  createdAt       DateTime        @default(now()) @map("created_at")
+  recipeVersion   RecipeVersion   @relation(fields: [recipeVersionId], references: [id], onDelete: Cascade)
+  ingredient      Ingredient      @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  unit            MeasurementUnit @relation(fields: [unitId], references: [id])
+
+  @@index([recipeVersionId])
+  @@index([ingredientId])
+  @@index([unitId])
+  @@map("recipe_ingredients")
+}
+
+model ShoppingList {
+  id          String             @id @default(uuid()) @db.Uuid
+  status      ShoppingListStatus @default(OPEN)
+  plannedDate DateTime?          @map("planned_date") @db.Date
+  createdById String?            @map("created_by_id") @db.Uuid
+  notes       String?
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+  createdBy   User?              @relation("ShoppingListCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  items       ShoppingListItem[]
+  trips       ShoppingTrip[]
+
+  @@index([status])
+  @@index([plannedDate])
+  @@index([createdById])
+  @@map("shopping_lists")
+}
+
+model ShoppingListItem {
+  id                String                 @id @default(uuid()) @db.Uuid
+  shoppingListId    String                 @map("shopping_list_id") @db.Uuid
+  ingredientId      String                 @map("ingredient_id") @db.Uuid
+  supplierId        String?                @map("supplier_id") @db.Uuid
+  quantity          Decimal                @db.Decimal(14, 3)
+  purchasedQuantity Decimal                @default(0) @map("purchased_quantity") @db.Decimal(14, 3)
+  unitId            String                 @map("unit_id") @db.Uuid
+  status            ShoppingListItemStatus @default(PENDING)
+  isManual          Boolean                @default(true) @map("is_manual")
+  notes             String?
+  createdAt         DateTime               @default(now()) @map("created_at")
+  updatedAt         DateTime               @updatedAt @map("updated_at")
+  shoppingList      ShoppingList           @relation(fields: [shoppingListId], references: [id], onDelete: Cascade)
+  ingredient        Ingredient             @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  supplier          Supplier?              @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  unit              MeasurementUnit        @relation(fields: [unitId], references: [id])
+  tripItems         ShoppingTripItem[]
+  orderLinks        ShoppingItemOrder[]
+
+  @@index([shoppingListId])
+  @@index([ingredientId])
+  @@index([supplierId])
+  @@index([unitId])
+  @@index([status])
+  @@map("shopping_list_items")
+}
+
+model ShoppingTrip {
+  id                String             @id @default(uuid()) @db.Uuid
+  shoppingListId    String?            @map("shopping_list_id") @db.Uuid
+  scheduledAt       DateTime?          @map("scheduled_at")
+  completedAt       DateTime?          @map("completed_at")
+  status            ShoppingTripStatus @default(PLANNED)
+  responsibleUserId String?            @map("responsible_user_id") @db.Uuid
+  notes             String?
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+  shoppingList      ShoppingList?      @relation(fields: [shoppingListId], references: [id], onDelete: SetNull)
+  responsibleUser   User?              @relation("ShoppingTripResponsible", fields: [responsibleUserId], references: [id], onDelete: SetNull)
+  items             ShoppingTripItem[]
+  inventoryMovements InventoryMovement[]
+
+  @@index([shoppingListId])
+  @@index([scheduledAt])
+  @@index([status])
+  @@index([responsibleUserId])
+  @@map("shopping_trips")
+}
+
+model ShoppingTripItem {
+  id                 String            @id @default(uuid()) @db.Uuid
+  shoppingTripId     String            @map("shopping_trip_id") @db.Uuid
+  shoppingListItemId String?           @map("shopping_list_item_id") @db.Uuid
+  ingredientId       String            @map("ingredient_id") @db.Uuid
+  supplierId         String?           @map("supplier_id") @db.Uuid
+  plannedQuantity    Decimal           @map("planned_quantity") @db.Decimal(14, 3)
+  purchasedQuantity  Decimal           @default(0) @map("purchased_quantity") @db.Decimal(14, 3)
+  unitId             String            @map("unit_id") @db.Uuid
+  unitPrice          Decimal?          @map("unit_price") @db.Decimal(12, 2)
+  batchId            String?           @map("batch_id") @db.Uuid
+  notes              String?
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+  shoppingTrip       ShoppingTrip      @relation(fields: [shoppingTripId], references: [id], onDelete: Cascade)
+  shoppingListItem   ShoppingListItem? @relation(fields: [shoppingListItemId], references: [id], onDelete: SetNull)
+  ingredient         Ingredient        @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  supplier           Supplier?         @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  unit               MeasurementUnit   @relation(fields: [unitId], references: [id])
+  batch              InventoryBatch?   @relation(fields: [batchId], references: [id], onDelete: SetNull)
+
+  @@index([shoppingTripId])
+  @@index([shoppingListItemId])
+  @@index([ingredientId])
+  @@index([supplierId])
+  @@index([unitId])
+  @@index([batchId])
+  @@map("shopping_trip_items")
+}
+
+model Order {
+  id                  String             @id @default(uuid()) @db.Uuid
+  number              Int                @unique @default(autoincrement())
+  customerId          String?            @map("customer_id") @db.Uuid
+  responsibleUserId   String?            @map("responsible_user_id") @db.Uuid
+  status              OrderStatus        @default(AWAITING_CONFIRMATION)
+  paymentStatus       PaymentStatus      @default(NOT_PAID) @map("payment_status")
+  requestedDeliveryAt DateTime?          @map("requested_delivery_at")
+  minimumDeliveryAt   DateTime?          @map("minimum_delivery_at")
+  predictedDeliveryAt DateTime?          @map("predicted_delivery_at")
+  confirmedDeliveryAt DateTime?          @map("confirmed_delivery_at")
+  deliveryDateStatus  DeliveryDateStatus @default(CALCULATED) @map("delivery_date_status")
+  totalAmount         Decimal            @default(0) @map("total_amount") @db.Decimal(12, 2)
+  productionMinutes   Int                @default(0) @map("production_minutes")
+  notes               String?
+  createdAt           DateTime           @default(now()) @map("created_at")
+  updatedAt           DateTime           @updatedAt @map("updated_at")
+  deletedAt           DateTime?          @map("deleted_at")
+  customer            Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  responsibleUser     User?              @relation("OrderResponsibleUser", fields: [responsibleUserId], references: [id], onDelete: SetNull)
+  items               OrderItem[]
+  statusHistory       OrderStatusHistory[]
+  reservations        InventoryReservation[]
+  productionSchedules ProductionSchedule[]
+  shoppingLinks       ShoppingItemOrder[]
+  inventoryMovements  InventoryMovement[] @relation("InventoryMovementOrder")
+
+  @@index([customerId])
+  @@index([responsibleUserId])
+  @@index([status])
+  @@index([requestedDeliveryAt])
+  @@index([minimumDeliveryAt])
+  @@index([confirmedDeliveryAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                String         @id @default(uuid()) @db.Uuid
+  orderId           String         @map("order_id") @db.Uuid
+  productId         String?        @map("product_id") @db.Uuid
+  recipeVersionId   String?        @map("recipe_version_id") @db.Uuid
+  productName       String         @map("product_name") @db.VarChar(160)
+  quantity          Decimal        @db.Decimal(12, 3)
+  unitPrice         Decimal        @map("unit_price") @db.Decimal(12, 2)
+  totalPrice        Decimal        @map("total_price") @db.Decimal(12, 2)
+  customDescription String?        @map("custom_description")
+  recipeSnapshot    Json?          @map("recipe_snapshot")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  order             Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product           Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
+  recipeVersion     RecipeVersion? @relation(fields: [recipeVersionId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([recipeVersionId])
+  @@map("order_items")
+}
+
+model OrderStatusHistory {
+  id          String      @id @default(uuid()) @db.Uuid
+  orderId     String      @map("order_id") @db.Uuid
+  fromStatus  OrderStatus? @map("from_status")
+  toStatus    OrderStatus  @map("to_status")
+  changedById String?     @map("changed_by_id") @db.Uuid
+  reason      String?
+  createdAt   DateTime    @default(now()) @map("created_at")
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  changedBy   User?       @relation("OrderStatusChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([changedById])
+  @@index([createdAt])
+  @@map("order_status_history")
+}
+
+model InventoryReservation {
+  id               String                     @id @default(uuid()) @db.Uuid
+  orderId          String                     @map("order_id") @db.Uuid
+  ingredientId     String                     @map("ingredient_id") @db.Uuid
+  requiredQuantity Decimal                    @map("required_quantity") @db.Decimal(14, 3)
+  reservedQuantity Decimal                    @map("reserved_quantity") @db.Decimal(14, 3)
+  missingQuantity  Decimal                    @map("missing_quantity") @db.Decimal(14, 3)
+  unitId           String                     @map("unit_id") @db.Uuid
+  status           InventoryReservationStatus @default(RESERVED)
+  createdAt        DateTime                   @default(now()) @map("created_at")
+  updatedAt        DateTime                   @updatedAt @map("updated_at")
+  order            Order                      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  ingredient       Ingredient                 @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  unit             MeasurementUnit            @relation(fields: [unitId], references: [id])
+
+  @@index([orderId])
+  @@index([ingredientId])
+  @@index([unitId])
+  @@index([status])
+  @@map("inventory_reservations")
+}
+
+model ShoppingItemOrder {
+  id                 String           @id @default(uuid()) @db.Uuid
+  shoppingListItemId String           @map("shopping_list_item_id") @db.Uuid
+  orderId            String           @map("order_id") @db.Uuid
+  quantity           Decimal          @db.Decimal(14, 3)
+  unitId             String           @map("unit_id") @db.Uuid
+  createdAt          DateTime         @default(now()) @map("created_at")
+  shoppingListItem   ShoppingListItem @relation(fields: [shoppingListItemId], references: [id], onDelete: Cascade)
+  order              Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  unit               MeasurementUnit  @relation(fields: [unitId], references: [id])
+
+  @@unique([shoppingListItemId, orderId])
+  @@index([orderId])
+  @@index([unitId])
+  @@map("shopping_item_orders")
+}
+
+model ProductionCapacityDay {
+  id               String   @id @default(uuid()) @db.Uuid
+  dayOfWeek        Int      @unique @map("day_of_week")
+  availableMinutes Int      @default(480) @map("available_minutes")
+  isOpen           Boolean  @default(true) @map("is_open")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@map("production_capacity_days")
+}
+
+model ProductionSchedule {
+  id                String                   @id @default(uuid()) @db.Uuid
+  orderId           String                   @map("order_id") @db.Uuid
+  scheduledDate     DateTime                 @map("scheduled_date") @db.Date
+  startAt           DateTime?                @map("start_at")
+  endAt             DateTime?                @map("end_at")
+  reservedMinutes   Int                      @map("reserved_minutes")
+  status            ProductionScheduleStatus @default(RESERVED)
+  responsibleUserId String?                  @map("responsible_user_id") @db.Uuid
+  createdAt         DateTime                 @default(now()) @map("created_at")
+  updatedAt         DateTime                 @updatedAt @map("updated_at")
+  order             Order                    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  responsibleUser   User?                    @relation("ProductionScheduleResponsible", fields: [responsibleUserId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([scheduledDate])
+  @@index([status])
+  @@index([responsibleUserId])
+  @@map("production_schedule")
+}
